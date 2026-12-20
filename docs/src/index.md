@@ -8,6 +8,13 @@ using Pkg
 Pkg.add(url="https://github.com/TyMill/SynthPred.jl.git")
 ```
 
+Once General registration is complete, the registry installation is
+
+```julia
+using Pkg
+Pkg.add("SynthPred")
+```
+
 For model selection use the AutoML module directly on unimputed features;
 it fits preprocessing separately inside each fold. Temporal imputation is
 prefix-only and assumes observations are ordered on a regular time grid.

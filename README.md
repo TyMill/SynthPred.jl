@@ -1,7 +1,8 @@
 # SynthPred.jl
 
 [![CI](https://github.com/TyMill/SynthPred.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/TyMill/SynthPred.jl/actions/workflows/CI.yml)
-[![Documentation](https://img.shields.io/badge/docs-source-blue)](docs/src/index.md)
+[![Documentation (dev)](https://img.shields.io/badge/docs-dev-blue)](https://tymill.github.io/SynthPred.jl/dev/)
+[![Coverage](https://codecov.io/gh/TyMill/SynthPred.jl/branch/main/graph/badge.svg)](https://app.codecov.io/gh/TyMill/SynthPred.jl)
 [![Zenodo archive](https://zenodo.org/badge/955290469.svg)](https://doi.org/10.5281/zenodo.15090892)
 
 SynthPred is a Julia package for exploratory analysis, missing-data imputation and lightweight supervised classification. It supports explicit random seeds, training-only feature preprocessing, and auditable missingness reports.
@@ -15,6 +16,13 @@ Before General registration:
 ```julia
 using Pkg
 Pkg.add(url="https://github.com/TyMill/SynthPred.jl.git")
+```
+
+After Julia General registration is complete, install from the registry instead:
+
+```julia
+using Pkg
+Pkg.add("SynthPred")
 ```
 
 For a local checkout, execute `julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'`.
@@ -50,4 +58,4 @@ save_imputation_report(report, "reports/imputation.csv")
 
 Simple methods: mean, median, mode, forward fill, backward fill. Advanced methods: Gaussian sampling, causal ARIMA(1,0,0) conditional least squares, causal scalar-input Elman RNN trained on past values. Temporal methods assume regular row spacing and unique timestamps; short histories use last observation and leading gaps remain missing. Values are not inferred from later observations. Use `exclude=[:target]` to protect target or identifier columns. Temporal methods process a single series, not multiple interleaved trajectories. Distribution and backward fill are retrospective: never apply them to all data before a predictive validation split. The AutoML pipeline already fits its own missing numeric value replacement and categorical encoding.
 
-See [documentation sources](docs/src/index.md), [changelog](CHANGELOG.md), [release plan](ROADMAP.md), [benchmark protocol](benchmarks/README.md) and [license](LICENSE). Cite the relevant release using [CITATION.cff](CITATION.cff).
+See the [hosted documentation](https://tymill.github.io/SynthPred.jl/dev/), [documentation sources](docs/src/index.md), [changelog](CHANGELOG.md), [release plan](ROADMAP.md), [benchmark protocol](benchmarks/README.md) and [license](LICENSE). Cite the relevant release using [CITATION.cff](CITATION.cff).
