@@ -15,6 +15,9 @@ Develop a reproducible, leakage-aware framework for investigating how missingnes
 - [x] Design and implement seeded synthetic data generation, including a documented `generate_synthetic_data` example; preserve RNG isolation. [PR #23](https://github.com/TyMill/SynthPred.jl/pull/23), [CI 50460981352](https://github.com/TyMill/SynthPred.jl/actions/runs/50460981352): all six test configurations and docs succeeded.
 - [ ] Maintainer review of generator scientific assumptions, API and AI-assisted outputs (required before v0.3 release; not completed by CI).
 - [ ] Implement controlled MCAR, observed-covariate MAR, and value-dependent MNAR simulations with explicit assumptions, ground truth, mask provenance, and achieved missingness.
+  - [ ] Fixed-count MCAR and shared result/eligibility contract implemented; CI verification pending.
+  - [ ] Observed-covariate MAR simulation.
+  - [ ] Value-dependent MNAR simulation.
 - [ ] Implement contiguous and variable-length time-series gaps, explicit warm-up and timestamp ordering checks.
 - [ ] Define input/schema validation and adversarial tests of no observed-value modification, mask consistency, no future information use in strict causal mode, and reproducibility.
 - [ ] Document missingness mechanisms, limitations and a complete worked example with holdout evaluation.

@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.3 development
 
+- Add fixed-count MCAR simulation with explicit observed-cell eligibility,
+  separate ground truth and masked data, mask provenance and achieved rates.
+  Preserve input, excluded columns and existing missing cells.
+
 - Add complete seeded synthetic binary classification and regularly sampled
   AR(1)/seasonal-trend data generators, with local RNGs, input validation,
   regression tests and API documentation. Existing v0.2.0 benchmark code is unchanged.
