@@ -2,6 +2,7 @@ name: CI
 on:
   push:
     branches: [main, 'release-*', 'fix/**']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -22,8 +23,40 @@ jobs:
       - uses: julia-actions/cache@v2
       - uses: julia-actions/julia-buildpkg@v1
       - uses: julia-actions/julia-runtest@v1
+        with:
+          coverage: ${{ matrix.os == 'ubuntu-latest' && matrix.version == '1.10' }}
+      - name: Process package coverage
+        if: matrix.os == 'ubuntu-latest' && matrix.version == '1.10'
+        uses: julia-actions/julia-processcoverage@v1
+        with:
+          directories: src
+      - name: Archive LCOV report
+        if: matrix.os == 'ubuntu-latest' && matrix.version == '1.10'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-julia-1.10-linux
+          path: lcov.info
+          if-no-files-found: error
+      - name: Upload coverage to Codecov
+        if: matrix.os == 'ubuntu-latest' && matrix.version == '1.10' && env.CODECOV_TOKEN != ''
+        uses: codecov/codecov-action@v5
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        with:
+          files: lcov.info
+          disable_search: true
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: true
+      - name: Coverage service setup notice
+        if: matrix.os == 'ubuntu-latest' && matrix.version == '1.10' && env.CODECOV_TOKEN == ''
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+        run: echo 'Codecov upload skipped because CODECOV_TOKEN is unavailable. LCOV artifact is available.'
   docs:
     runs-on: ubuntu-latest
+    concurrency:
+      group: docs-${{ github.event_name == 'pull_request' && github.ref || 'deployment' }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: julia-actions/setup-julia@v2
@@ -31,4 +64,17 @@ jobs:
           version: '1'
       - uses: julia-actions/cache@v2
       - name: Build docs with local SynthPred
+        if: github.event_name == 'pull_request' || (github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/v'))
         run: julia --project=docs -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate(); include("docs/make.jl")'
+      - name: Build and deploy versioned documentation
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        env:
+          SYNTHPRED_DEPLOY_DOCS: 'true'
+          DOCUMENTER_KEY: ${{ secrets.DOCUMENTER_KEY }}
+        run: julia --project=docs -e 'using Pkg; Pkg.develop(PackageSpec(path=pwd())); Pkg.instantiate(); include("docs/make.jl")'
+      - name: Archive generated documentation
+        uses: actions/upload-artifact@v4
+        with:
+          name: documentation-html
+          path: docs/build/
+          if-no-files-found: error

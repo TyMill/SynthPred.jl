@@ -7,3 +7,6 @@
 /validation-input/
 /validation-output/
 /benchmark-output/
+
+*.cov
+/lcov.info
