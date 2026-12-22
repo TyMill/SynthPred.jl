@@ -1,4 +1,5 @@
-using SynthPred: MissingnessResult, simulate_mcar, missingness_summary
+using SynthPred: MissingnessResult, simulate_mcar, simulate_mar, missingness_summary
+using SynthPred.Missingness: mar_stratum_probabilities
 
 @testset "MCAR scope, truth and mask invariants" begin
     df = DataFrame(x=Union{Missing,Int}[1,missing,3,4,5,6],
@@ -103,4 +104,134 @@ end
     @test_throws ArgumentError simulate_mcar(df; columns=[:x],rate=0.5,rows=[4])
     @test_throws ArgumentError simulate_mcar(df; columns=[:x],rate=0.5,rows=[1,1])
     @test_throws ArgumentError simulate_mcar(df; columns=[:x],rate=0.5,rows=[true])
+end
+
+@testset "MAR probability calibration" begin
+    p_low, p_high = mar_stratum_probabilities(0.3, 5.0, 100, 300)
+    @test 0 < p_low < p_high < 1
+    @test (p_low + 3p_high) / 4 ≈ 0.3 atol=1e-12
+    @test (p_high / (1-p_high)) / (p_low / (1-p_low)) ≈ 5.0
+    q_low, q_high = mar_stratum_probabilities(0.3, 0.2, 100, 300)
+    @test 0 < q_high < q_low < 1
+    @test (q_low + 3q_high) / 4 ≈ 0.3 atol=1e-12
+    @test (q_high / (1-q_high)) / (q_low / (1-q_low)) ≈ 0.2
+    @test mar_stratum_probabilities(0.3, 1.0, 100, 300) == (0.3, 0.3)
+    @test mar_stratum_probabilities(0.0, 5.0, 100, 300) == (0.0, 0.0)
+    @test mar_stratum_probabilities(1.0, 5.0, 100, 300) == (1.0, 1.0)
+    @test first(mar_stratum_probabilities(0.3, 5.0, 100, 0)) ≈ 0.3
+    @test last(mar_stratum_probabilities(0.3, 5.0, 0, 100)) ≈ 0.3
+    for odds in (1e-300, 1e300), rate in (1e-10, 0.3, 1-1e-10)
+        a,b = mar_stratum_probabilities(rate, odds, 100, 300)
+        @test 0 <= a <= 1 && 0 <= b <= 1
+        @test (a + 3b) / 4 ≈ rate atol=1e-12
+    end
+end
+
+@testset "MAR covariate dependence and reproducibility" begin
+    n = 4000
+    df = DataFrame(driver=repeat([0.0,1.0],inner=n÷2),
+                   x=collect(1:n), z=fill("observed",n), target=fill("A",n))
+    snapshot = copy(df)
+    a = simulate_mar(df; columns=[:x,:z], covariate=:driver, threshold=0.5,
+                     odds_ratio=12.0, rate=0.4, rng=MersenneTwister(21))
+    b = simulate_mar(df; columns=[:z,:x], covariate=:driver, threshold=0.5,
+                     odds_ratio=12.0, rate=0.4, rows=collect(n:-1:1),
+                     rng=MersenneTwister(21))
+    @test a isa MissingnessResult
+    @test a.mechanism == :mar
+    @test a.requested_rate == 0.4
+    @test a.mask == b.mask
+    @test isequal(a.data,b.data)
+    @test a.columns == [:x,:z]
+    @test count(a.eligible_mask) == 2n
+    @test all(.!a.mask .| a.eligible_mask)
+    @test !any(a.mask[:,[1,4]])
+    @test isequal(a.truth,snapshot) && isequal(df,snapshot)
+    @test a.data.driver == df.driver
+    @test a.data.target == df.target
+    @test all(ismissing(a.data[i,j]) for i in 1:nrow(df), j in 1:ncol(df) if a.mask[i,j])
+    @test all(isequal(a.data[i,j],df[i,j]) for i in 1:nrow(df), j in 1:ncol(df) if !a.mask[i,j])
+    low = count(a.mask[1:n÷2,2:3]) / n
+    high = count(a.mask[n÷2+1:end,2:3]) / n
+    @test high - low > 0.35
+    @test abs(missingness_summary(a).achieved_eligible_rate-0.4) < 0.04
+    perturbed = copy(df)
+    perturbed.x .= -100 .* perturbed.x
+    perturbed.z .= "different"
+    c = simulate_mar(perturbed; columns=[:x,:z], covariate=:driver, threshold=0.5,
+                     odds_ratio=12.0, rate=0.4, rng=MersenneTwister(21))
+    @test a.mask == c.mask
+    reverse_risk = simulate_mar(df; columns=[:x,:z], covariate=:driver, threshold=0.5,
+                                odds_ratio=1/12, rate=0.4, rng=MersenneTwister(21))
+    @test count(reverse_risk.mask[1:n÷2,2:3]) > count(reverse_risk.mask[n÷2+1:end,2:3])
+    @test a.mask != simulate_mar(df; columns=[:x,:z], covariate=:driver, threshold=0.5,
+                                 odds_ratio=12.0, rate=0.4, rng=MersenneTwister(22)).mask
+    @test fetch(@async begin
+        Random.seed!(321)
+        expected = rand(5)
+        Random.seed!(321)
+        simulate_mar(df; columns=[:x,:z], covariate=:driver, threshold=0.5,
+                     odds_ratio=12.0, rate=0.4)
+        rand(5) == expected
+    end)
+end
+
+@testset "MAR scope and validation" begin
+    df = DataFrame(driver=Union{Missing,Float64}[missing,0,1,1],
+                   x=Union{Missing,Int}[1,missing,3,4], z=["a","b","c","d"])
+    opts = (columns=[:x,:z], covariate=:driver, threshold=1.0, odds_ratio=3.0, rows=2:4)
+    full = simulate_mar(df; opts..., rate=1)
+    @test full.mask == full.eligible_mask
+    @test count(full.mask) == 5
+    @test !any(full.mask[1,:])
+    @test !full.mask[2,2]
+    @test isequal(full.data.driver,df.driver)
+    @test missingness_summary(full).total_missing == 7
+    @test missingness_summary(full).achieved_eligible_rate == 1.0
+    # The low stratum has one eligible cell and the high stratum has four.
+    # A row-weighted rather than cell-weighted calibration would be incorrect.
+    rng = MersenneTwister(44)
+    p_low,p_high = mar_stratum_probabilities(0.35,3.0,1,4)
+    expected = falses(size(df))
+    for (i,j) in ((3,2),(4,2),(2,3),(3,3),(4,3))
+        expected[i,j] = rand(rng) < (i == 2 ? p_low : p_high)
+    end
+    trial = simulate_mar(df; opts..., rate=0.35, rng=MersenneTwister(44))
+    @test trial.mask == expected
+    @test count(trial.eligible_mask) == 5
+    @test simulate_mar(df; opts..., rate=0.35).mask ==
+          simulate_mar(df; opts..., rate=0.35).mask
+    zero = simulate_mar(df; opts..., rate=0)
+    @test !any(zero.mask)
+    @test isequal(zero.data,df)
+    @test missingness_summary(zero).achieved_eligible_rate == 0.0
+    none = simulate_mar(df; opts..., columns=[:x], rows=[2], rate=0.5)
+    @test !any(none.mask)
+    @test ismissing(missingness_summary(none).achieved_eligible_rate)
+    empty_result = simulate_mar(df; opts..., rows=Int[], rate=0.5)
+    @test !any(empty_result.mask)
+    @test ismissing(missingness_summary(empty_result).achieved_eligible_rate)
+    @test isequal(simulate_mar(view(df,2:4,:); opts..., rows=1:3, rate=1).data,
+                  full.data[2:4,:])
+    @test_throws ArgumentError simulate_mar(df; opts..., rows=1:4, rate=0.5)
+    @test_throws ArgumentError simulate_mar(df; opts..., covariate=:unknown, rate=0.5)
+    @test_throws ArgumentError simulate_mar(df; opts..., columns=[:driver], rate=0.5)
+    @test_throws ArgumentError simulate_mar(df; opts..., covariate=:z, columns=[:x], rate=0.5)
+    @test_throws ArgumentError simulate_mar(df; opts..., columns=[:unknown], rate=0.5)
+    @test_throws ArgumentError simulate_mar(df; opts..., rows=[2,2], rate=0.5)
+    @test_throws ArgumentError simulate_mar(df; opts..., rows=[5], rate=0.5)
+    for bad in (-1.0,0.0,Inf,NaN)
+        @test_throws ArgumentError simulate_mar(df; opts..., odds_ratio=bad,rate=0.5)
+    end
+    for bad in (Inf,NaN)
+        @test_throws ArgumentError simulate_mar(df; opts..., threshold=bad,rate=0.5)
+    end
+    for bad in (-0.1,1.1,Inf,NaN)
+        @test_throws ArgumentError simulate_mar(df; opts..., rate=bad)
+    end
+    for bad in (Inf,NaN)
+        broken = copy(df)
+        broken.driver[3] = bad
+        @test_throws ArgumentError simulate_mar(broken; opts..., rate=0.5)
+    end
 end
