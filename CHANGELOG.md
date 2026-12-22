@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.3 development
 
+- Add observed-covariate MAR simulation with protected driver, two-stratum
+  odds-ratio control, calibrated expected missingness, independent Bernoulli
+  masks and deterministic RNG support. Document non-causal calibration scope.
+
 - Add fixed-count MCAR simulation with explicit observed-cell eligibility,
   separate ground truth and masked data, mask provenance and achieved rates.
   Preserve input, excluded columns and existing missing cells.

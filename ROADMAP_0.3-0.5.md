@@ -16,7 +16,7 @@ Develop a reproducible, leakage-aware framework for investigating how missingnes
 - [ ] Maintainer review of generator scientific assumptions, API and AI-assisted outputs (required before v0.3 release; not completed by CI).
 - [ ] Implement controlled MCAR, observed-covariate MAR, and value-dependent MNAR simulations with explicit assumptions, ground truth, mask provenance, and achieved missingness.
   - [x] Fixed-count MCAR and shared result/eligibility contract. [PR #24](https://github.com/TyMill/SynthPred.jl/pull/24), [CI 50597873953](https://github.com/TyMill/SynthPred.jl/actions/runs/50597873953): all six test configurations and docs succeeded (156 assertions confirmed in Julia 1.10/macOS logs; 64 new). Fixed-count sampling is conditional on observed-cell eligibility; scientific assumptions remain subject to maintainer review.
-  - [ ] Observed-covariate MAR simulation.
+  - [ ] Observed-covariate MAR simulation: implemented two-stratum odds-ratio mechanism with expected-rate calibration and regression tests; CI validation pending.
   - [ ] Value-dependent MNAR simulation.
 - [ ] Implement contiguous and variable-length time-series gaps, explicit warm-up and timestamp ordering checks.
 - [ ] Define input/schema validation and adversarial tests of no observed-value modification, mask consistency, no future information use in strict causal mode, and reproducibility.
