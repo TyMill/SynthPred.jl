@@ -29,8 +29,9 @@ result = simulate_mcar(series; columns=[:x], rows=25:153, rate=0.1,
 This example uses row positions; it does not check timestamp order or
 regularity. Sort and validate temporal data before choosing a scope.
 For predictive experiments, split first and use separate RNGs for masking
-the training and test partitions. Do not select eligibility by unobserved
-outcomes or use `truth` during fitting.
+the training and test partitions. For ordinary predictive experiments, do not select scope using unobserved
+outcomes. For explicit MNAR stress tests, use truth only to construct the
+simulated mask and evaluate results, never during fitting or inference.
 
 ## Observed-covariate MAR
 
@@ -68,12 +69,44 @@ pre-existing eligibility. This is not a prefix-causal generator; for
 predictive experiments split first, and choose a driver and threshold using
 only information available under the intended prediction protocol.
 
+## Value-dependent MNAR
+
+`simulate_mnar` assigns missingness risk from each eligible cell's own original
+value. For example, a sensor might be less likely to report high readings:
+
+```julia
+truth = generate_synthetic_series(400; rng=MersenneTwister(14))
+result = simulate_mnar(truth; columns=[:x], thresholds=Dict(:x=>1.0),
+                       odds_ratio=5.0, rate=0.3, rng=MersenneTwister(24))
+missingness_summary(result)
+# :time is unchanged. Use result.data as model input; truth is for evaluation.
+```
+
+Supply one finite numeric threshold per selected column, using that column's
+units. A value at or above its column threshold belongs to the high stratum.
+All selected columns share a calibrated logistic intercept and odds ratio,
+with calibration weighted by the number of eligible cells in each stratum.
+The requested rate is an expected overall eligible-cell rate, not a fixed
+count or a guarantee of matching rates within each column. An odds ratio
+above one favors missing high values; below one favors missing low values.
+At equal odds or with only one occupied stratum there is no value-dependent
+contrast. Endpoint rates zero and one are deterministic.
+
+Eligible cells must be finite real values; pre-existing `missing` cells are
+excluded from calibration and remain missing. Values outside the selected
+scope are left untouched. This is a self-masked sensitivity model, not an
+identification procedure for real MNAR or a general model of all MNAR mechanisms.
+Calibration uses the complete supplied eligible scope. Do not treat this as
+an online sensor model or use hidden values, masks, or truth as predictive
+features. Split first; record thresholds, odds ratio, input identity, scope,
+RNG and masks, and report expected versus observed missingness.
+
 ## Counting and assumptions
 
 - `eligible_mask` marks cells selected by rows and columns that are not
   already missing. `mask` marks only induced missing values.
 - The requested rate is relative to eligible cells. In MCAR, the number
-  selected is rounded to the nearest integer (ties to even); in MAR, the
+  selected is rounded to the nearest integer (ties to even); in MAR and MNAR, the
   rate is the expected fraction under independent Bernoulli draws.
   Achieved rates may differ.
 - The summary records original, induced and total missing counts. The induced
@@ -94,4 +127,4 @@ only information available under the intended prediction protocol.
   The implementation uses memory proportional to the table and eligible
   cell count; it is not a streaming implementation.
 
-MNAR and contiguous gap mechanisms are subsequent development tasks.
+Contiguous gap mechanisms are a subsequent development task.

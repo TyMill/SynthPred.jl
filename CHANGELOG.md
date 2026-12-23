@@ -2,6 +2,11 @@
 
 ## Unreleased — v0.3 development
 
+- Add self-masked MNAR simulation with per-column thresholds and a common
+  calibrated two-stratum odds ratio, reusing the MAR probability calibration
+  and mask provenance contract. Validate eligible numeric values and document
+  expected-rate semantics and hidden-value restrictions.
+
 - Add observed-covariate MAR simulation with protected driver, two-stratum
   odds-ratio control, calibrated expected missingness, independent Bernoulli
   masks and deterministic RNG support. Document non-causal calibration scope.

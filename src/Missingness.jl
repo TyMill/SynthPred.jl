@@ -2,7 +2,7 @@ module Missingness
 
 using DataFrames, Random
 
-export MissingnessResult, simulate_mcar, simulate_mar, missingness_summary
+export MissingnessResult, simulate_mcar, simulate_mar, simulate_mnar, missingness_summary
 
 """
 Result of a controlled missingness simulation. `truth` is a copy of the input
@@ -11,7 +11,8 @@ table; `data` is a separately copied table with induced missing values.
 cells eligible for simulation. Both BitMatrices align with `truth` in row
 and column order. `columns` and `rows` record the selected scope, including
 any pre-existing missing cells. `requested_rate` is relative to eligible
-cells (a target count fraction for MCAR and an expected fraction for MAR). The stored tables and masks are mutable; treat them as read-only
+cells (a target count fraction for MCAR and an expected fraction for MAR/MNAR).
+The stored tables and masks are mutable; treat them as read-only
 experiment artifacts. Column vectors are copied, not recursively deep-copied.
 Use only `data` (never `truth`) as model/imputation input.
 """
@@ -104,7 +105,7 @@ end
 
 # Calibrate the intercept to the eligible-cell mixture, not the row mixture.
 # With delta = log(odds_ratio), p_low = logistic(a), p_high = logistic(a+delta).
-function mar_stratum_probabilities(rate::Float64, odds_ratio::Float64,
+function stratum_probabilities(rate::Float64, odds_ratio::Float64,
                                    n_low::Int, n_high::Int)
     (rate == 0 || rate == 1 || odds_ratio == 1) && return (rate, rate)
     n = n_low + n_high
@@ -183,12 +184,80 @@ function simulate_mar(df::AbstractDataFrame; columns::AbstractVector{Symbol},
         mask .= eligible
     elseif r > 0 && !isempty(candidates)
         n_high = count(I -> high[I[1]], candidates)
-        p_low, p_high = mar_stratum_probabilities(r, odds, length(candidates)-n_high, n_high)
+        p_low, p_high = stratum_probabilities(r, odds, length(candidates)-n_high, n_high)
         for I in candidates
             mask[I] = rand(rng) < (high[I[1]] ? p_high : p_low)
         end
     end
     return build_result(df, mask, eligible, selected, row_ids, :mar, r)
+end
+
+"""
+    simulate_mnar(df; columns, thresholds, odds_ratio, rate,
+                  rows=1:nrow(df), rng=MersenneTwister(42))
+
+Induce self-masked, value-dependent MNAR: an eligible cell in column `c` is
+in the high stratum when its own original value is greater than or equal to
+`thresholds[c]`. Supply exactly one finite real threshold per selected column
+in a dictionary keyed by column symbol. For interior rates, high-stratum
+missingness odds are `odds_ratio` times low-stratum odds, with one common
+intercept calibrated over all eligible cells across the selected columns.
+Draw independent Bernoulli indicators conditional on the supplied truth table.
+The expected overall eligible-cell fraction is `rate`; realized fractions,
+including those for individual columns, need not equal it.
+
+Only originally observed selected cells are eligible. Each eligible value
+must be finite and real-valued; pre-existing `missing` values are preserved
+and excluded from calibration. Values outside the scope are not inspected.
+Rates zero and one mask none and all eligible cells, respectively. A ratio
+of one gives equal probabilities; a single occupied stratum also gives no
+value-dependent contrast. The MNAR label describes the intended simulation
+family, not proof of MNAR in a realized dataset.
+
+This is a controlled sensitivity experiment on a truth table, not a way to
+infer the missing values or identify the mechanism of real missingness.
+Whole-scope calibration is not prefix-causal. Split first for predictive
+studies and keep `truth`, masks, and hidden-value information strictly outside
+model fitting and inference. Record thresholds, odds ratio, scope and RNG
+alongside returned masks.
+"""
+function simulate_mnar(df::AbstractDataFrame; columns::AbstractVector{Symbol},
+                       thresholds::AbstractDict, odds_ratio::Real, rate::Real,
+                       rows::AbstractVector{<:Integer}=1:nrow(df),
+                       rng::AbstractRNG=MersenneTwister(42))
+    isfinite(rate) && 0 <= rate <= 1 || throw(ArgumentError("rate must be finite and in [0,1]"))
+    odds = Float64(odds_ratio)
+    isfinite(odds) && odds > 0 || throw(ArgumentError("odds_ratio must be finite and positive"))
+    r = Float64(rate)
+    selected, row_ids, eligible = simulation_scope(df, columns, rows)
+    Set(keys(thresholds)) == Set(selected) ||
+        throw(ArgumentError("thresholds must contain exactly the selected column symbols"))
+    for c in selected
+        t = thresholds[c]
+        t isa Real && isfinite(t) || throw(ArgumentError("MNAR thresholds must be finite real values"))
+    end
+
+    candidates = findall(eligible)
+    high = falses(length(candidates))
+    column_names = propertynames(df)
+    for (k, I) in enumerate(candidates)
+        value = df[I[1], I[2]]
+        value isa Real && isfinite(value) ||
+            throw(ArgumentError("MNAR eligible cells must be finite real values"))
+        high[k] = value >= thresholds[column_names[I[2]]]
+    end
+
+    mask = falses(size(eligible))
+    if r == 1
+        mask .= eligible
+    elseif r > 0 && !isempty(candidates)
+        n_high = count(high)
+        p_low, p_high = stratum_probabilities(r, odds, length(candidates)-n_high, n_high)
+        for (k, I) in enumerate(candidates)
+            mask[I] = rand(rng) < (high[k] ? p_high : p_low)
+        end
+    end
+    return build_result(df, mask, eligible, selected, row_ids, :mnar, r)
 end
 
 """
