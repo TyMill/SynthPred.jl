@@ -14,6 +14,6 @@ using .Missingness
 
 export Exploration, Imputer, AutoML, SyntheticData, Missingness
 export generate_synthetic_data, generate_synthetic_series
-export MissingnessResult, simulate_mcar, simulate_mar, missingness_summary
+export MissingnessResult, simulate_mcar, simulate_mar, simulate_mnar, missingness_summary
 
 end
