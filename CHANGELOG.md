@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.3 development
 
+- Add reproducible contiguous time-series gap simulation with a validated
+  regular time grid, protected warm-up, fixed or variable gap lengths, and
+  explicit eligible-cell budget and underfill semantics.
+
 - Add self-masked MNAR simulation with per-column thresholds and a common
   calibrated two-stratum odds ratio, reusing the MAR probability calibration
   and mask provenance contract. Validate eligible numeric values and document

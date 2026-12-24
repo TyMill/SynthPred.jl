@@ -101,14 +101,54 @@ an online sensor model or use hidden values, masks, or truth as predictive
 features. Split first; record thresholds, odds ratio, input identity, scope,
 RNG and masks, and report expected versus observed missingness.
 
+## Contiguous time-series gaps
+
+Use `simulate_gaps` for clustered sensor outages on a regularly sampled
+single time series:
+
+```julia
+series = generate_synthetic_series(200; rng=MersenneTwister(15))
+result = simulate_gaps(series; columns=[:x], time_col=:time,
+                       rate=0.25, gap_lengths=3:8, warmup=24,
+                       rng=MersenneTwister(25))
+missingness_summary(result)
+# No induced gaps in the first 24 rows; time is unchanged.
+```
+
+Set `gap_lengths=5:5` for fixed-length gaps or a positive integer range
+for variable lengths. The timestamp column must contain homogeneous Date
+or DateTime values in strictly increasing order without duplicates,
+missing timestamps or irregular spacing; sort/regrid explicitly before
+calling the simulator. The length unit is a row step on that grid, not a
+duration in seconds. Warm-up protects the first table rows from induced
+missingness but does not repair original gaps.
+
+The algorithm chooses a feasible length uniformly, then a start uniformly
+over available starts for that length in all selected columns. It masks
+a contiguous observed block and reserves adjacent available cells as
+separators. The resulting maximal **induced** runs cannot overlap, merge
+with one another, cross an excluded row or use pre-existing missing cells.
+Original gaps can adjoin induced runs in the resulting data. Columns are
+masked separately; synchronized outages would require a different mechanism.
+
+The target is the rounded requested fraction of originally observed selected
+cells after warm-up exclusion. Greedy placement may stop below target, even
+at rate one, due to fragmentation, separators and the minimum length.
+It does not guarantee a globally optimal packing or a specified marginal
+gap-length distribution. Report achieved rate and realized run lengths
+from the returned mask; do not treat the requested fraction as achieved.
+This is an offline generator: split the time series before masking for
+predictive studies and never pass simulator truth or masks to model fitting.
+
 ## Counting and assumptions
 
 - `eligible_mask` marks cells selected by rows and columns that are not
   already missing. `mask` marks only induced missing values.
 - The requested rate is relative to eligible cells. In MCAR, the number
   selected is rounded to the nearest integer (ties to even); in MAR and MNAR, the
-  rate is the expected fraction under independent Bernoulli draws.
-  Achieved rates may differ.
+  rate is the expected fraction under independent Bernoulli draws. In gaps,
+  the rounded count is a budget that may not be attainable. Achieved rates
+  may differ.
 - The summary records original, induced and total missing counts. The induced
   overall rate uses all table cells, including those outside the scope; the
   achieved eligible rate uses only eligible cells. A zero denominator yields
@@ -127,4 +167,3 @@ RNG and masks, and report expected versus observed missingness.
   The implementation uses memory proportional to the table and eligible
   cell count; it is not a streaming implementation.
 
-Contiguous gap mechanisms are a subsequent development task.
