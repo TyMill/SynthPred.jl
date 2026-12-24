@@ -1,8 +1,8 @@
 module Missingness
 
-using DataFrames, Random
+using DataFrames, Dates, Random
 
-export MissingnessResult, simulate_mcar, simulate_mar, simulate_mnar, missingness_summary
+export MissingnessResult, simulate_mcar, simulate_mar, simulate_mnar, simulate_gaps, missingness_summary
 
 """
 Result of a controlled missingness simulation. `truth` is a copy of the input
@@ -11,7 +11,8 @@ table; `data` is a separately copied table with induced missing values.
 cells eligible for simulation. Both BitMatrices align with `truth` in row
 and column order. `columns` and `rows` record the selected scope, including
 any pre-existing missing cells. `requested_rate` is relative to eligible
-cells (a target count fraction for MCAR and an expected fraction for MAR/MNAR).
+cells (a target count fraction for MCAR/gaps and an expected fraction for
+MAR/MNAR).
 The stored tables and masks are mutable; treat them as read-only
 experiment artifacts. Column vectors are copied, not recursively deep-copied.
 Use only `data` (never `truth`) as model/imputation input.
@@ -258,6 +259,130 @@ function simulate_mnar(df::AbstractDataFrame; columns::AbstractVector{Symbol},
         end
     end
     return build_result(df, mask, eligible, selected, row_ids, :mnar, r)
+end
+
+# The gap simulator uses a regular, ordered time grid; never silently sort
+# the table or treat a missing timestamp as just another adjacent row.
+function validate_gap_time(df, time_col)
+    time_col in propertynames(df) || throw(ArgumentError("unknown time column"))
+    t = df[!, time_col]
+    isempty(t) && return
+    first(t) isa Union{Date,DateTime} ||
+        throw(ArgumentError("time column must contain Date or DateTime values"))
+    all(x -> typeof(x) === typeof(first(t)), t) ||
+        throw(ArgumentError("time column must be complete and use one timestamp type"))
+    length(t) < 2 && return
+    step = t[2] - t[1]
+    for i in 2:length(t)
+        t[i] > t[i-1] || throw(ArgumentError("timestamps must be strictly increasing"))
+        t[i] - t[i-1] == step ||
+            throw(ArgumentError("gap simulation requires regular timestamp spacing"))
+    end
+end
+
+# Maximal runs of available cells, column by column. Each tuple stores
+# (column index, first row, last row). Short fragments cannot host a gap.
+function gap_segments(eligible::BitMatrix, min_length::Int)
+    runs = NTuple{3,Int}[]
+    for j in axes(eligible,2)
+        i = 1
+        while i <= size(eligible,1)
+            if !eligible[i,j]
+                i += 1
+                continue
+            end
+            lo = i
+            while i <= size(eligible,1) && eligible[i,j]
+                i += 1
+            end
+            i-lo >= min_length && push!(runs,(j,lo,i-1))
+        end
+    end
+    return runs
+end
+
+"""
+    simulate_gaps(df; columns, time_col=:time, rate, gap_lengths=2:5,
+                  warmup=0, rows=1:nrow(df), rng=MersenneTwister(42))
+
+Induce separated contiguous blocks of missing observations on a regular
+single-series time grid. Require a complete, strictly increasing Date or
+DateTime column of uniform spacing; do not sort or alter timestamps. Select
+explicit feature columns (never the time column), and protect the first
+`warmup` table rows in addition to any excluded rows/columns. Warm-up means
+no newly induced gaps, not a guarantee of complete originally observed history.
+
+The target number of newly masked cells is
+`round(Int, rate * count(eligible_mask))`. Select a feasible integer gap
+length uniformly from `gap_lengths` bounded by remaining budget and the
+longest available segment, then a start uniformly among all available starts
+for that length across columns. Mask its entire block and reserve adjacent
+available cells in that column as separators. Repeatedly split available
+segments; never overlap blocks or cross an originally missing or excluded
+cell. Each maximal induced run has length within `gap_lengths`; existing
+missingness may touch induced runs in the final data.
+
+The greedy procedure can stop below budget (even at rate one) because of
+length limits, separation or scope fragmentation. It neither exceeds the
+rounded target nor guarantees a globally optimal packing. Inspect
+`missingness_summary(result)` for the actual rate. The selected scope and
+eligibility exclude warm-up rows; the input and existing missingness remain
+unchanged. Gaps are per column, not synchronized multi-sensor outages.
+
+This is an offline, value-independent conditional-on-eligibility simulator,
+not an online outage model. It uses the entire supplied scope; split first
+for predictive evaluation and do not use simulator truth or masks as model
+features. Record the time grid, length range, warm-up, scope, seed and masks.
+The greedy search scans available segments on each draw; it is not intended
+as a streaming or globally optimized gap allocator.
+"""
+function simulate_gaps(df::AbstractDataFrame; columns::AbstractVector{Symbol},
+                       time_col::Symbol=:time, rate::Real,
+                       gap_lengths::UnitRange{Int}=2:5, warmup::Integer=0,
+                       rows::AbstractVector{<:Integer}=1:nrow(df),
+                       rng::AbstractRNG=MersenneTwister(42))
+    isfinite(rate) && 0 <= rate <= 1 || throw(ArgumentError("rate must be finite and in [0,1]"))
+    !isempty(gap_lengths) && first(gap_lengths) >= 1 ||
+        throw(ArgumentError("gap_lengths must be a nonempty positive integer range"))
+    !(warmup isa Bool) && 0 <= warmup <= nrow(df) ||
+        throw(ArgumentError("warmup must be an integer in 0:nrow(df)"))
+    validate_gap_time(df, time_col)
+    time_col in columns && throw(ArgumentError("time column must not be masked"))
+    selected, row_ids, eligible = simulation_scope(df, columns, rows)
+    w = Int(warmup)
+    filter!(i -> i > w, row_ids)
+    eligible[1:w,:] .= false
+
+    r = Float64(rate)
+    remaining = round(Int, r * count(eligible))
+    mask = falses(size(eligible))
+    min_length, max_length = first(gap_lengths), last(gap_lengths)
+    runs = gap_segments(eligible, min_length)
+    while remaining >= min_length && !isempty(runs)
+        longest = maximum(run -> run[3]-run[2]+1, runs)
+        width = rand(rng, min_length:min(max_length, remaining, longest))
+        total_starts = sum(run -> max(0,run[3]-run[2]-width+2), runs)
+        pick = rand(rng, 1:total_starts)
+        for k in eachindex(runs)
+            j,lo,hi = runs[k]
+            starts = max(0,hi-lo-width+2)
+            if pick > starts
+                pick -= starts
+                continue
+            end
+            start = lo+pick-1
+            stop = start+width-1
+            mask[start:stop,j] .= true
+            remaining -= width
+            deleteat!(runs,k)
+            # Leave one non-induced cell adjacent to each new block whenever
+            # that cell belongs to the available segment.
+            start-lo-1 >= min_length && push!(runs,(j,lo,start-2))
+            hi-stop-1 >= min_length && push!(runs,(j,stop+2,hi))
+            break
+        end
+    end
+    return build_result(df, mask, eligible, selected, row_ids, :gaps, r)
 end
 
 """
