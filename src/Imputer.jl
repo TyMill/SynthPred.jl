@@ -129,26 +129,125 @@ function temporal_fill(c, perm, method, rng; window, epochs)
     return result
 end
 
+# Validate a homogeneous, regular Date/DateTime grid for the strict path.
+# Sorting only determines chronological order; original row order is retained.
+function strict_time_permutation(df, time_col)
+    time_col === nothing && throw(ArgumentError("strict causal imputation requires a Date/DateTime time column"))
+    time_col in propertynames(df) || throw(ArgumentError("unknown time column"))
+    t = df[!,time_col]
+    first(t) isa Union{Date,DateTime} ||
+        throw(ArgumentError("strict causal timestamps must be Date or DateTime"))
+    all(x -> typeof(x) === typeof(first(t)), t) ||
+        throw(ArgumentError("strict causal timestamps must be complete and homogeneous"))
+    perm = sortperm(t)
+    length(perm) < 2 && return perm
+    step = t[perm[2]] - t[perm[1]]
+    for k in 2:length(perm)
+        prev, current = t[perm[k-1]], t[perm[k]]
+        current > prev || throw(ArgumentError("time column must contain unique timestamps"))
+        current-prev == step || throw(ArgumentError("strict causal imputation requires regular timestamp spacing"))
+    end
+    return perm
+end
+
+# Union storage permits Float64 predictions without converting or rounding
+# the originally observed cells. Model histories are still Float64.
+function strict_output_column(c)
+    T = Union{eltype(c),Float64}
+    return Vector{T}(c)
+end
+
+function strict_temporal_imputation!(out, report, df, perm, method, rng, time_col, exclude;
+                                     threshold, window, epochs)
+    protected = Set(Symbol.(exclude))
+    selected = Symbol[c for c in propertynames(df)
+                      if c != time_col && !(c in protected) &&
+                         Base.nonmissingtype(eltype(df[!,c])) <: Real]
+    histories = [Float64[] for _ in selected]
+    outputs = [strict_output_column(df[!,c]) for c in selected]
+    original_missing = zeros(Int,length(selected))
+    imputed = zeros(Int,length(selected))
+
+    # Process rows before columns. In a valid fixed schema, the number and
+    # order of RNG draws in a prefix cannot depend on any column's suffix.
+    for (step,i) in enumerate(perm)
+        for (j,c) in enumerate(selected)
+            value = df[i,c]
+            history = histories[j]
+            if ismissing(value)
+                original_missing[j] += 1
+                if original_missing[j]/step >= threshold && !isempty(history)
+                    predicted = method == "arima" ? ar1_forecast(history) :
+                        rnn_forecast(history,rng;window,epochs)
+                    outputs[j][i] = predicted
+                    push!(history,predicted)
+                    imputed[j] += 1
+                else
+                    # Do not compress elapsed time across an unfilled gap.
+                    # Begin a new contiguous history at the next observation.
+                    empty!(history)
+                end
+            else
+                numeric = Float64(value)
+                isfinite(numeric) || throw(ArgumentError("non-finite observation in $c"))
+                push!(history,numeric)
+            end
+        end
+    end
+    for (j,c) in enumerate(selected)
+        original_missing[j] == 0 && continue
+        imputed[j] > 0 && (out[!,c] = outputs[j])
+        push!(report,(String(c),method,imputed[j],original_missing[j]-imputed[j]))
+    end
+    return out,report
+end
+
 """
     impute_advanced(df, method; threshold=0.1, time_col=nothing, exclude=Symbol[],
-                    rng=MersenneTwister(42), window=5, epochs=20)
+                    rng=MersenneTwister(42), window=5, epochs=20, strict_causal=false)
 
 Distribution sampling is retrospective; don't apply it to all rows before
-validation. ARIMA(1,0,0) and RNN use only preceding rows, in timestamp order.
-Short histories use last observation; leading gaps stay missing. Temporal
-methods assume row steps represent regular sampling intervals. Returns
-a table and an audit report, including unfilled cells.
+validation. ARIMA(1,0,0) and RNN forecasts use preceding history, but the
+legacy default (`strict_causal=false`) uses a whole-table missing-rate gate
+and processes columns sequentially with a shared RNG. Its outputs are not
+guaranteed prefix-invariant; it is retained for compatibility.
+
+For time-ordered evaluation, pass `strict_causal=true` (ARIMA/RNN only).
+Require a valid, regular Date/DateTime grid with unique timestamps; process
+rows chronologically, preserving input row order in the result. For each
+missing cell, apply `threshold` to the cumulative *original* missing fraction
+in its column through that row, independent of future rows. Short contiguous
+histories use the last observed or filled value; leading gaps stay missing.
+If a gap is left unfilled, reset the contiguous history rather than skipping
+a time step. Threshold zero attempts every missing cell with available history.
+The row-by-row RNG schedule is prefix-invariant for fixed input schema, seed,
+parameters and a valid regular time grid. Changing the column schema/order
+can change RNG draws. Observed cells retain their original values; numeric
+model histories and predictions use Float64.
+
+Return the imputed table and a retrospective audit report. In strict mode,
+report all selected numeric columns with original missingness, even if none
+was filled. The report aggregates the supplied scope and is not a predictive
+feature. Batch validation may reject invalid suffixes; the guarantee concerns
+imputed values on valid inputs, not streaming error handling or fold isolation.
 """
 function impute_advanced(df::DataFrame, method::String; threshold::Real=0.1,
                          time_col::Union{Nothing,Symbol}=nothing, exclude=Symbol[],
-                         rng::AbstractRNG=MersenneTwister(42), window::Int=5, epochs::Int=20)
+                         rng::AbstractRNG=MersenneTwister(42), window::Int=5, epochs::Int=20,
+                         strict_causal::Bool=false)
     method in ("distribution","arima","rnn") || throw(ArgumentError("unknown advanced method: $method"))
+    strict_causal && method == "distribution" && throw(ArgumentError("distribution is not a strict causal method"))
     0 <= threshold <= 1 || throw(ArgumentError("threshold must be in [0,1]"))
     1 <= window <= 250 && epochs > 0 || throw(ArgumentError("invalid RNN window/epochs"))
     out = copy(df)
     report = DataFrame(Column=String[],Method=String[],ImputedCount=Int[],RemainingMissing=Int[])
     nrow(df) == 0 && return out,report
     time_col = isnothing(time_col) ? detect_time_column(df) : time_col
+    if strict_causal
+        perm = strict_time_permutation(df,time_col)
+        return strict_temporal_imputation!(out,report,df,perm,method,rng,time_col,exclude;
+                                          threshold,window,epochs)
+    end
     perm = method == "distribution" ? Int[] : time_permutation(df,time_col)
     for name in names(df)
         Symbol(name) == time_col && continue

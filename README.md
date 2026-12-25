@@ -44,10 +44,11 @@ The candidate set is Gaussian Naive Bayes and KNN with k = 1, 3, 5, 7. All candi
 using SynthPred.Imputer, DataFrames, Dates, Random
 df = DataFrame(time=collect(Date(2025,1,1):Day(1):Date(2025,1,12)),
                x=[1.,2.,3.,4.,5.,6.,7.,8.,9.,10.,missing,12.])
-imputed, report = impute_advanced(df, "arima"; threshold=0.0, rng=MersenneTwister(42))
+imputed, report = impute_advanced(df, "arima"; threshold=0.0,
+                                  strict_causal=true, rng=MersenneTwister(42))
 save_imputation_report(report, "reports/imputation.csv")
 ```
 
-Simple methods: mean, median, mode, forward fill, backward fill. Advanced methods: Gaussian sampling, causal ARIMA(1,0,0) conditional least squares, causal scalar-input Elman RNN trained on past values. Temporal methods assume regular row spacing and unique timestamps; short histories use last observation and leading gaps remain missing. Values are not inferred from later observations. Use `exclude=[:target]` to protect target or identifier columns. Temporal methods process a single series, not multiple interleaved trajectories. Distribution and backward fill are retrospective: never apply them to all data before a predictive validation split. The AutoML pipeline already fits its own missing numeric value replacement and categorical encoding.
+Simple methods: mean, median, mode, forward fill, backward fill. Advanced methods: Gaussian sampling, ARIMA(1,0,0) conditional least squares and scalar-input Elman RNN trained on past values. The v0.3 development branch adds opt-in `strict_causal=true` for prefix-invariant temporal estimates on a valid regular time grid. Temporal methods assume regular row spacing and unique timestamps; short histories use last observation and leading gaps remain missing. Legacy temporal forecasting uses preceding values, but its whole-column threshold and column-first RNG schedule do not guarantee prefix invariance. Use strict causal mode for time-ordered evaluation. Use `exclude=[:target]` to protect target or identifier columns. Temporal methods process a single series, not multiple interleaved trajectories. Distribution and backward fill are retrospective: never apply them to all data before a predictive validation split. The AutoML pipeline already fits its own missing numeric value replacement and categorical encoding.
 
 See [documentation sources](docs/src/index.md), [changelog](CHANGELOG.md), [release plan](ROADMAP.md), [benchmark protocol](benchmarks/README.md) and [license](LICENSE). Cite the relevant release using [CITATION.cff](CITATION.cff).
