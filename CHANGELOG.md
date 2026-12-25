@@ -2,6 +2,11 @@
 
 ## Unreleased — v0.3 development
 
+- Add opt-in strict causal temporal imputation with prefix-local missing-rate
+  gating, chronological row-first RNG scheduling, regular-grid validation,
+  contiguous history after unfilled gaps, and original-value preservation.
+  Keep legacy behavior for compatibility and document its leakage boundary.
+
 - Add reproducible contiguous time-series gap simulation with a validated
   regular time grid, protected warm-up, fixed or variable gap lengths, and
   explicit eligible-cell budget and underfill semantics.

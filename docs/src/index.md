@@ -9,7 +9,8 @@ Pkg.add(url="https://github.com/TyMill/SynthPred.jl.git")
 ```
 
 For model selection use the AutoML module directly on unimputed features;
-it fits preprocessing separately inside each fold. Temporal imputation is
-prefix-only and assumes observations are ordered on a regular time grid.
+it fits preprocessing separately inside each fold. For prefix-only temporal evaluation, use
+`impute_advanced(...; strict_causal=true)` in the v0.3 development branch;
+the legacy whole-column threshold does not guarantee prefix invariance.
 See the module guides for boundaries and examples. Version 0.2.0 has completed the scoped validation campaign; Julia General
 registration is pending.
