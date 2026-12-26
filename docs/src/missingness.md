@@ -167,3 +167,62 @@ predictive studies and never pass simulator truth or masks to model fitting.
   The implementation uses memory proportional to the table and eligible
   cell count; it is not a streaming implementation.
 
+
+## Worked example: chronological holdout
+
+On a checkout of the development branch, run the complete executable example
+from the repository root:
+
+```sh
+julia --project=. -e 'using Pkg; Pkg.instantiate()'
+julia --project=. examples/holdout_missingness.jl
+```
+
+The example generates 96 daily observations of a seasonal signal with Gaussian
+noise (seed 101, period 12, amplitude 2, no trend, noise SD 0.5). A known
+seasonal phase covariate `:z` is available at every timestamp. The first 48
+observations are a complete warm-up prefix; the last 48 form the chronological
+holdout. After splitting, it independently corrupts only holdout `:x` with
+each of the four mechanisms, at requested rate 0.30:
+
+| Mechanism | Fixed configuration | Mask seed |
+|:--|:--|--:|
+| MCAR | Fixed-count uniform sampling | 201 |
+| MAR | Observed phase `:z`, threshold 0, odds ratio 4 | 202 |
+| MNAR | Value of `:x`, threshold 0, odds ratio 4 | 203 |
+| Gaps | Separated blocks of 2–5 daily samples | 204 |
+
+The same mask is shared by forward fill (`ffill`) and ARIMA(1,0,0)
+(`arima`, with `strict_causal=true` and `threshold=0.0`). Both consume
+the concatenation of the observed prefix and the **masked** holdout, never
+the held-out truth or simulator masks. Both exclude the timestamp and phase
+covariate from imputation. ARIMA is univariate, fits to preceding available
+history and uses previous fills when necessary; no test outcomes are used
+to select models or tune settings.
+
+The script returns one row per mechanism and method, reporting requested
+and achieved eligible-cell rates, counts of induced, filled and unfilled
+cells, coverage (finite successful fills divided by induced cells), and
+MAE and RMSE in the units of `:x`. Only induced missing cells with finite
+estimates enter the errors. With no induced cells, coverage and error scores
+are undefined (`missing`); with induced cells but no successful estimates,
+coverage is zero and errors are undefined. Observed cells and warm-up rows
+are excluded from scoring. The test suite executes this example and checks
+its repeatability, observed-value preservation, alignment and scoring.
+
+### Interpretation
+
+This is sequential, online-style **imputation evaluation**, not a frozen
+training-only model or a future-horizon forecast. Previously observed
+holdout values may inform later estimates. This is appropriate only when
+those observations would really be available at the time of estimation.
+The whole-holdout MAR/MNAR calibration and gap placement are offline
+simulation operations: hidden truth is available to the simulator, not to
+the imputer. The complete prefix, regular spacing and synthetic phase
+driver are deliberate simplifying assumptions. RNN, retrospective methods,
+multiple seeds, predictive model splits and real-data evaluation are not
+covered here. Different mechanisms may mask different counts and difficulty
+levels; compare methods within each shared mask, not raw error across
+mechanisms as though the evaluated points were identical. A single
+illustrative run does not support a superiority claim or characterize
+performance variability.
