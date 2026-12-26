@@ -2,6 +2,10 @@
 
 ## Unreleased — v0.3 development
 
+- Add an executable chronological missingness holdout example comparing forward
+  fill and strict causal ARIMA on shared masks for MCAR, MAR, MNAR and gaps;
+  report achieved rates, finite-fill coverage and conditional MAE/RMSE.
+
 - Add opt-in strict causal temporal imputation with prefix-local missing-rate
   gating, chronological row-first RNG scheduling, regular-grid validation,
   contiguous history after unfilled gaps, and original-value preservation.
