@@ -6,22 +6,22 @@
 
 SynthPred is a Julia package for exploratory analysis, missing-data imputation and lightweight supervised classification. It supports explicit random seeds, training-only feature preprocessing, and auditable missingness reports.
 
-**Status:** v0.2.0 validated release candidate; General registration pending. The Zenodo badge points to the existing archive, not a new v0.2.0 deposit.
+**Status of this branch:** v0.3 development (unreleased; package metadata still reports v0.2.0). See the [development roadmap](ROADMAP_0.3-0.5.md). The Zenodo badge points to the existing archive, not a new v0.3 deposit.
 
 ## Installation (Julia ≥ 1.10)
 
-Before General registration:
+To install from the repository (default branch):
 
 ```julia
 using Pkg
 Pkg.add(url="https://github.com/TyMill/SynthPred.jl.git")
 ```
 
-For a local checkout, execute `julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'`.
+For unreleased features documented on this branch, check out `develop/v0.3-v0.5` and work in its local project. For a local checkout, execute `julia --project=. -e 'using Pkg; Pkg.instantiate(); Pkg.test()'`.
 
 ## Validation
 
-The release candidate passed the six OS/Julia test configurations, documentation build, a 36-run pilot and a 440-run extended benchmark. See [extended validation results](benchmarks/EXTENDED_RESULTS.md) for individual scenario results, reproducibility links and limitations. These experiments do not establish universal superiority.
+The v0.2.0 validation campaign passed the six OS/Julia test configurations, documentation build, a 36-run pilot and a 440-run extended benchmark. The v0.3 development tests are tracked separately in the [development roadmap](ROADMAP_0.3-0.5.md). See [extended validation results](benchmarks/EXTENDED_RESULTS.md) for individual scenario results, reproducibility links and limitations. These experiments do not establish universal superiority.
 
 ## Classification
 
@@ -52,3 +52,7 @@ save_imputation_report(report, "reports/imputation.csv")
 Simple methods: mean, median, mode, forward fill, backward fill. Advanced methods: Gaussian sampling, ARIMA(1,0,0) conditional least squares and scalar-input Elman RNN trained on past values. The v0.3 development branch adds opt-in `strict_causal=true` for prefix-invariant temporal estimates on a valid regular time grid. Temporal methods assume regular row spacing and unique timestamps; short histories use last observation and leading gaps remain missing. Legacy temporal forecasting uses preceding values, but its whole-column threshold and column-first RNG schedule do not guarantee prefix invariance. Use strict causal mode for time-ordered evaluation. Use `exclude=[:target]` to protect target or identifier columns. Temporal methods process a single series, not multiple interleaved trajectories. Distribution and backward fill are retrospective: never apply them to all data before a predictive validation split. The AutoML pipeline already fits its own missing numeric value replacement and categorical encoding.
 
 See [documentation sources](docs/src/index.md), [changelog](CHANGELOG.md), [release plan](ROADMAP.md), [benchmark protocol](benchmarks/README.md) and [license](LICENSE). Cite the relevant release using [CITATION.cff](CITATION.cff).
+
+## Support and contributions
+
+Use the [support guide](SUPPORT.md) to report reproducible bugs or request help, and see [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, tests, scientific validation and contribution/review requirements. The [v0.3 maintainer review checklist](development/V0.3_MAINTAINER_REVIEW.md) is awaiting human review.
