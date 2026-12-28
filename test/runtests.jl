@@ -123,3 +123,5 @@ include("time_gaps.jl")
 include("strict_causal.jl")
 
 include("holdout_missingness.jl")
+
+include("compatibility_v02.jl")
